@@ -1,0 +1,291 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Polyglot Voice Notes & Analytics</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --container-bg: #1e293b;
+            --text-color: #f8fafc;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --danger: #ef4444;
+            --accent: #10b981;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background-color: var(--container-bg);
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            width: 100%;
+            max-width: 600px;
+        }
+
+        h2 {
+            margin-top: 0;
+            text-align: center;
+            color: var(--primary);
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        select, button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        select {
+            flex-grow: 1;
+            background-color: #334155;
+            color: white;
+            border: 1px solid #475569;
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+        }
+
+        #mic-btn.listening {
+            background-color: var(--danger);
+            animation: pulse 1.5s infinite;
+        }
+
+        #export-btn {
+            background-color: var(--accent);
+        }
+
+        #export-btn:hover {
+            background-color: #059669;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .transcript-box {
+            background-color: #0b1120;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            min-height: 150px;
+            padding: 15px;
+            font-size: 1.1rem;
+            line-height: 1.5;
+            margin-bottom: 15px;
+            overflow-y: auto;
+            max-height: 300px;
+        }
+
+        .placeholder {
+            color: #64748b;
+            font-style: italic;
+        }
+
+        .analytics {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            color: #94a3b8;
+            background-color: #0b1120;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>🎙️ Smart Voice Recognizer</h2>
+        
+        <div class="controls">
+            <select id="language-select"></select>
+            <button id="mic-btn">🎤 Start Listening</button>
+            <button id="export-btn">💾 Export TXT</button>
+        </div>
+
+        <div id="transcript" class="transcript-box">
+            <span class="placeholder">Your speech will appear here...</span>
+        </div>
+
+        <div class="analytics">
+            <span id="word-count">Words: 0</span>
+            <span id="wpm">Speed: 0 WPM</span>
+            <span id="status">Status: Idle</span>
+        </div>
+    </div>
+
+    <script>
+        // Check for browser support
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        
+        if (!SpeechRecognition) {
+            alert("Sorry, your browser doesn't support the Web Speech API. Please try Google Chrome or Microsoft Edge.");
+        } else {
+            const recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true; // Shows words as you speak
+
+            // DOM Elements
+            const micBtn = document.getElementById('mic-btn');
+            const transcriptBox = document.getElementById('transcript');
+            const languageSelect = document.getElementById('language-select');
+            const statusText = document.getElementById('status');
+            const wordCountText = document.getElementById('word-count');
+            const wpmText = document.getElementById('wpm');
+            const exportBtn = document.getElementById('export-btn');
+
+            let isListening = false;
+            let finalTranscript = '';
+            let startTime = null;
+
+            // Supported Indian Languages + English
+            const languages = [
+                { code: 'en-IN', name: 'English (India)' },
+                { code: 'hi-IN', name: 'Hindi (हिंदी)' },
+                { code: 'gu-IN', name: 'Gujarati (ગુજરાતી)' },
+                { code: 'mr-IN', name: 'Marathi (मराठी)' },
+                { code: 'ta-IN', name: 'Tamil (தமிழ்)' },
+                { code: 'te-IN', name: 'Telugu (తెలుగు)' },
+                { code: 'bn-IN', name: 'Bengali (বাংলা)' },
+                { code: 'kn-IN', name: 'Kannada (ಕನ್ನಡ)' },
+                { code: 'ml-IN', name: 'Malayalam (മലയാളം)' },
+                { code: 'pa-IN', name: 'Punjabi (ਪੰਜਾਬੀ)' }
+            ];
+
+            // Populate Dropdown
+            languages.forEach(lang => {
+                const option = document.createElement('option');
+                option.value = lang.code;
+                option.textContent = lang.name;
+                languageSelect.appendChild(option);
+            });
+
+            // Set initial language
+            recognition.lang = languageSelect.value;
+            languageSelect.addEventListener('change', (e) => {
+                recognition.lang = e.target.value;
+                if (isListening) {
+                    recognition.stop();
+                    recognition.start();
+                }
+            });
+
+            // Toggle Listening
+            micBtn.addEventListener('click', () => {
+                if (isListening) {
+                    recognition.stop();
+                } else {
+                    if(!finalTranscript) {
+                        transcriptBox.innerHTML = ''; // Clear placeholder
+                    }
+                    recognition.start();
+                }
+            });
+
+            recognition.onstart = () => {
+                isListening = true;
+                startTime = new Date();
+                micBtn.textContent = '🛑 Stop Listening';
+                micBtn.classList.add('listening');
+                statusText.textContent = 'Status: Listening...';
+            };
+
+            recognition.onresult = (event) => {
+                let interimTranscript = '';
+
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    if (event.results[i].isFinal) {
+                        finalTranscript += event.results[i][0].transcript + ' ';
+                    } else {
+                        interimTranscript += event.results[i][0].transcript;
+                    }
+                }
+
+                // Update UI
+                transcriptBox.innerHTML = finalTranscript + '<i style="color: #94a3b8;">' + interimTranscript + '</i>';
+                
+                // --- UNIQUE FEATURE: Real-Time Analytics ---
+                calculateAnalytics(finalTranscript + interimTranscript);
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech recognition error", event.error);
+                statusText.textContent = `Status: Error (${event.error})`;
+            };
+
+            recognition.onend = () => {
+                isListening = false;
+                micBtn.textContent = '🎤 Start Listening';
+                micBtn.classList.remove('listening');
+                statusText.textContent = 'Status: Idle';
+                startTime = null; // Reset timer
+            };
+
+            // Calculate Analytics Function
+            function calculateAnalytics(text) {
+                // Word count
+                const words = text.trim().split(/\s+/).filter(word => word.length > 0);
+                const wordCount = words.length;
+                wordCountText.textContent = `Words: ${wordCount}`;
+
+                // Words Per Minute (WPM)
+                if (startTime && wordCount > 0) {
+                    const timeElapsedMinutes = (new Date() - startTime) / 60000;
+                    if (timeElapsedMinutes > 0.05) { // Only calculate after a few seconds
+                        const wpm = Math.round(wordCount / timeElapsedMinutes);
+                        wpmText.textContent = `Speed: ${wpm} WPM`;
+                    }
+                }
+            }
+
+            // Export Feature
+            exportBtn.addEventListener('click', () => {
+                if (!finalTranscript.trim()) {
+                    alert("Nothing to export yet!");
+                    return;
+                }
+                const blob = new Blob([finalTranscript], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Voice_Notes_${new Date().toLocaleDateString().replace(/\//g, '-')}.txt`;
+                a.click();
+                URL.revokeObjectURL(url);
+            });
+        }
+    </script>
+</body>
+</html>
